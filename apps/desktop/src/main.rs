@@ -891,7 +891,7 @@ impl ApplicationHandler<AsyncLoadResult> for DesktopApp {
         if let Some(dir) = self.smoke_render_dir.take() {
             let _ = std::fs::create_dir_all(&dir);
             // Generate missing thumbnails for existing recent files so smoke-render verifies the live gallery!
-            let missing: Vec<PathBuf> = self.pending_thumb_paths.drain(..).take(3).collect();
+            let missing: Vec<PathBuf> = self.pending_thumb_paths.drain(..).take(6).collect();
             for p in missing {
                 if let Ok(scene) = load_scene_from_path(&p) {
                     let mut thumb_png = None;

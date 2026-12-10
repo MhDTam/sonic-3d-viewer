@@ -80,7 +80,8 @@ fn obj_and_stl_in_memory_loaders_work() {
     let stl_bytes = b"solid tri\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid tri\n";
     let stl_scene = load_scene_from_bytes("tri", "stl", stl_bytes).expect("STL should parse");
     assert_eq!(stl_scene.total_triangles, 1);
-    assert_eq!(stl_scene.bounds.size(), Vec3::new(1.0, 1.0, 0.0));
+    // STL uses Z-up CAD coordinates; our loader rotates -90° around X so XY ground becomes XZ ground.
+    assert_eq!(stl_scene.bounds.size(), Vec3::new(1.0, 0.0, 1.0));
 }
 
 #[test]

@@ -34,13 +34,17 @@ fn load_stl_from_reader<R: Read + Seek>(
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
 
+    // STL files follow the CAD / 3D-printing Z-up convention; rotate -90° around X (x, z, -y)
+    // to convert cleanly into our engine's right-handed Y-up coordinate system.
+    let z_up_to_y_up = |v: stl_io::Vector<f32>| Vec3::new(v[0], v[2], -v[1]);
+
     for tri_res in iter {
         let tri = tri_res.map_err(|e| LoaderError::Stl(e.to_string()))?;
-        let p0 = Vec3::new(tri.vertices[0][0], tri.vertices[0][1], tri.vertices[0][2]);
-        let p1 = Vec3::new(tri.vertices[1][0], tri.vertices[1][1], tri.vertices[1][2]);
-        let p2 = Vec3::new(tri.vertices[2][0], tri.vertices[2][1], tri.vertices[2][2]);
+        let p0 = z_up_to_y_up(tri.vertices[0]);
+        let p1 = z_up_to_y_up(tri.vertices[1]);
+        let p2 = z_up_to_y_up(tri.vertices[2]);
 
-        let raw_n = Vec3::new(tri.normal[0], tri.normal[1], tri.normal[2]);
+        let raw_n = z_up_to_y_up(tri.normal);
         let computed_n = (p1 - p0).cross(p2 - p0);
         let normal = if computed_n.length_squared() > 1e-12 {
             computed_n.normalize()
