@@ -1,0 +1,63 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sonic-loaders",
+    "crates/sonic-core",
+    "apps/desktop",
+]
+exclude = [
+    "crates/sonic-android-ffi",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+bytemuck = { version = "1.22", features = ["derive"] }
+glam = { version = "0.29", features = ["bytemuck", "serde"] }
+gltf = { version = "1.4", features = ["extras", "names", "utils", "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_texture_transform", "KHR_materials_ior", "KHR_materials_specular"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tga", "hdr"] }
+ply-rs = "0.1"
+pollster = "0.4"
+rayon = "1.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+stl_io = "0.11"
+thiserror = "2.0"
+tobj = "4.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+wgpu = { version = "24.0", default-features = false, features = ["dx12", "wgsl"] }
+
+# Desktop UI
+egui = { version = "0.31.1", default-features = false }
+egui-wgpu = { version = "0.31.1", default-features = false }
+egui-winit = { version = "0.31.1", default-features = false, features = ["clipboard"] }
+winit = "0.30"
+rfd = "0.15"
+directories = "6.0"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Full speed + SIMD auto-vectorization for 3D model parsing & PNG/JPEG/WebP decompression
+[profile.release.package.sonic-loaders]
+opt-level = 3
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package.flate2]
+opt-level = 3
+[profile.release.package.fdeflate]
+opt-level = 3
+[profile.release.package.zune-jpeg]
+opt-level = 3
+[profile.release.package.image-webp]
+opt-level = 3

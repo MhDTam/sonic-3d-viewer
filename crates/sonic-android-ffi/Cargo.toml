@@ -1,0 +1,27 @@
+[package]
+name = "sonic-android-ffi"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "sonic_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+android_logger = "0.14"
+jni = "0.21"
+log = "0.4"
+ndk = "0.9"
+raw-window-handle = "0.6"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sonic-core = { path = "../sonic-core" }
+sonic-loaders = { path = "../sonic-loaders" }
+wgpu = "24.0"
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = true

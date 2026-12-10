@@ -1,0 +1,17 @@
+[package]
+name = "sonic-loaders"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+glam.workspace = true
+gltf.workspace = true
+image.workspace = true
+ply-rs.workspace = true
+rayon.workspace = true
+serde.workspace = true
+stl_io.workspace = true
+thiserror.workspace = true
+tobj.workspace = true
