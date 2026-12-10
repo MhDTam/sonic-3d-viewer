@@ -937,6 +937,23 @@ impl ApplicationHandler<AsyncLoadResult> for DesktopApp {
             self.hud.language = Language::Arabic;
             self.capture_composited_hud_png(&dir.join("model_ar_light.png"));
 
+            if let Some(e) = &mut self.engine {
+                e.settings.theme = ThemeMode::Dark;
+                e.settings.render_mode = RenderMode::LitPbr;
+                e.stats.fps = 60.0;
+                e.update(0.016);
+            }
+            self.hud.language = Language::English;
+            self.capture_composited_hud_png(&dir.join("model_en_dark.png"));
+
+            if let Some(e) = &mut self.engine {
+                e.settings.theme = ThemeMode::Dark;
+                e.settings.render_mode = RenderMode::Wireframe;
+                e.stats.fps = 60.0;
+                e.update(0.016);
+            }
+            self.capture_composited_hud_png(&dir.join("model_wireframe_dark.png"));
+
             self.hud.hide_all = true;
             if let Some(e) = &mut self.engine {
                 e.settings.hide_all_overlays = true;

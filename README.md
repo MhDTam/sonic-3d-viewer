@@ -10,7 +10,23 @@
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-orange.svg)](https://www.rust-lang.org/)
 [![Platform: Windows & Android](https://img.shields.io/badge/Platform-Windows%20%7C%20Android-2563EB.svg)](#quick-start-windows)
 
+<br />
+
+<img src="docs/screenshots/viewer-dark.png" alt="Sonic 3D Viewer — Dark Studio PBR Inspection" width="100%" />
+
 </div>
+
+---
+
+## Screenshots
+
+| Technical Wireframe Mode (Dark) | Arabic RTL & Semi-Light Theme |
+| :---: | :---: |
+| ![Technical Wireframe Mode](docs/screenshots/viewer-wireframe.png) | ![Arabic RTL & Semi-Light Theme](docs/screenshots/viewer-arabic-semilight.png) |
+
+| Visual Recent Files 3D Gallery (Dark — Arabic) | Visual Recent Files 3D Gallery (Semi-Light — English) |
+| :---: | :---: |
+| ![Welcome Gallery Dark](docs/screenshots/welcome-gallery-dark.png) | ![Welcome Gallery Semi-Light](docs/screenshots/welcome-gallery-semilight.png) |
 
 ---
 
