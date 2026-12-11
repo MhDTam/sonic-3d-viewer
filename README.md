@@ -43,6 +43,7 @@
   - Interactive 3D orientation compass, click-to-select & isolate scene inspector, dashed 3D bounding box with projected `W / H / D` dimensions, infinite anti-aliased ground grid, soft PCF contact shadows, and `1x` / `2x` PNG screenshot export (with optional transparency).
   - High-precision frame rate limiter (`30` / `60` / `120` / native `VSync`).
   - Native Windows **Open With** integration with custom file-association icons.
+- **Built-in AI MCP Server (`--mcp`):** Connect directly to **Antigravity, Claude Desktop, Cursor, Windsurf, or Gemini CLI** so AI assistants can display 3D models live on your screen, inspect exact geometry/dimensions, control camera & render modes, and render single-view or 2×2 4-view studio PNG previews directly back to the AI.
 - **Cross-Platform Shared Engine:** Companion Android app (`apps/android`, Kotlin + Jetpack Compose Material 3) backed by the exact same Rust `sonic-core` renderer via JNI (`crates/sonic-android-ffi`).
 
 ---
@@ -93,6 +94,39 @@ cargo build --release -p sonic-viewer-desktop
 | **`Space`** | Play / Pause animation |
 | **`1` – `7`** | Camera presets (Front, Back, Right, Left, Top, Bottom, Iso) |
 | **`Ctrl+O`** / **`Ctrl+Delete`** | Open file / Clear workspace |
+
+---
+
+## AI & MCP Integration
+
+Sonic 3D Viewer includes a built-in, zero-dependency **Model Context Protocol (MCP)** stdio server directly inside the single executable (`--mcp`). Any AI assistant or 3D generation agent can open models live on your desktop, switch cameras/render modes, inspect exact bounding dimensions, and render studio PNG images (including **2×2 4-view contact sheets**) directly back into the AI's vision context.
+
+### Quick Setup (Antigravity, Claude Desktop, Cursor, Windsurf, VS Code)
+
+Click **Files → Copy AI MCP Config (JSON)** inside the app, or run `3d-sonic-viewer.exe --mcp-config`, and paste into your MCP config:
+
+```json
+{
+  "mcpServers": {
+    "sonic-3d-viewer": {
+      "command": "C:\\path\\to\\3d-sonic-viewer.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+### Available MCP Tools
+
+| Tool | Description |
+| --- | --- |
+| `open_model` | Open `.glb`, `.gltf`, `.obj`, `.stl`, `.ply`, or `.hdr` live in the desktop window (auto-launches or updates the existing window via local IPC) and optionally return a rendered PNG preview. |
+| `render_model_views` | Render crisp GPU PNG images (single view or `four_view: true` 2×2 studio sheet: Iso, Front, Right, Top) either headlessly or from the live window, returning both the MCP `image` block and saved PNG path. |
+| `inspect_scene` | Return exact geometry telemetry (`W × H × D` meters, AABB min/max/center, triangle/vertex counts, node hierarchy, materials, animations). |
+| `set_camera` | Snap to `iso` / `front` / `back` / `left` / `right` / `top` / `bottom`, set custom `yaw_deg` / `pitch_deg` / `distance`, switch `perspective` / `orthographic`, reset, or focus selected part. |
+| `set_view_settings` | Change `render_mode` (`lit`, `clay`, `wireframe`, `unlit`, `normals`, `metallic`, `roughness`, `ao`), `theme` (`dark`, `semi-light`), grid, bounding box, shadows, backface culling, or `hide_all`. |
+| `select_node` | Select or isolate a part in the live scene hierarchy by name or index. |
+| `clear_scene` | Clear the active model from the live workspace. |
 
 ---
 

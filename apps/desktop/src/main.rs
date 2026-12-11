@@ -4,6 +4,8 @@ mod fonts;
 mod gizmo;
 mod hud;
 mod i18n;
+mod ipc;
+mod mcp;
 mod recent;
 mod theme;
 mod win_integration;
@@ -11,6 +13,11 @@ mod win_integration;
 use fonts::{configure_fonts, load_logo_texture, load_window_icon};
 use hud::{draw_hud, HudState, UiAction};
 use i18n::Language;
+use ipc::{
+    build_scene_summary, execute_capture_image, parse_camera_preset, parse_projection,
+    parse_render_mode, parse_studio_preset, parse_theme, start_live_ipc_server, IpcCommand,
+    IpcResponse, LiveIpcRequest, LiveIpcServerGuard,
+};
 use recent::AppPrefs;
 use sonic_core::{
     create_demo_robotic_arm_scene, CameraPreset, FrameRateLimit, RenderMode, SonicEngine, ThemeMode,
@@ -37,6 +44,7 @@ enum AsyncLoadResult {
     Scene(PathBuf, Result<SceneData, String>, f32),
     Hdr(Result<HdrImage, String>),
     ThumbScene(PathBuf, Result<SceneData, String>),
+    Ipc(LiveIpcRequest),
 }
 
 struct DesktopApp {
@@ -80,6 +88,7 @@ struct DesktopApp {
     trimmed_init_memory: bool,
     pending_thumb_paths: VecDeque<PathBuf>,
     thumb_job_active: bool,
+    _ipc_guard: Option<LiveIpcServerGuard>,
     proxy: EventLoopProxy<AsyncLoadResult>,
 }
 
@@ -130,6 +139,7 @@ impl DesktopApp {
             trimmed_init_memory: false,
             pending_thumb_paths: VecDeque::new(),
             thumb_job_active: false,
+            _ipc_guard: None,
             proxy,
         }
     }
@@ -396,7 +406,361 @@ impl DesktopApp {
                 }
                 self.kick_next_thumb_job();
             }
+            AsyncLoadResult::Ipc(req) => {
+                self.handle_ipc_request(req);
+            }
         }
+    }
+
+    fn handle_ipc_request(&mut self, req: LiveIpcRequest) {
+        let resp = match req.command {
+            IpcCommand::Ping => IpcResponse::Ok {
+                message: "pong".into(),
+                scene: None,
+                image: None,
+            },
+            IpcCommand::OpenModel {
+                path,
+                render_mode,
+                theme,
+                camera_preset,
+                show_grid,
+                show_bounding_box,
+                hide_all,
+            } => {
+                let pb = PathBuf::from(&path);
+                if !pb.exists() {
+                    IpcResponse::Err {
+                        error: format!("File does not exist: {path}"),
+                    }
+                } else if is_hdr_path(&pb) {
+                    match hdr_loader::load_hdr_from_path(&pb) {
+                        Ok(hdr) => {
+                            let label = hdr.name.clone();
+                            let summary = if let Some(engine) = &mut self.engine {
+                                engine.set_hdr_environment(hdr);
+                                Some(build_scene_summary(engine))
+                            } else {
+                                None
+                            };
+                            self.pending_redraw = true;
+                            IpcResponse::Ok {
+                                message: format!("Applied HDR environment: {label}"),
+                                scene: summary,
+                                image: None,
+                            }
+                        }
+                        Err(e) => IpcResponse::Err {
+                            error: format!("HDR load failed: {e}"),
+                        },
+                    }
+                } else {
+                    match load_scene_from_path(&pb) {
+                        Ok(scene) => {
+                            let count = scene.nodes.len();
+                            let label = scene.name.clone();
+                            let mut thumb_png = None;
+                            let summary = if let Some(engine) = &mut self.engine {
+                                engine.set_scene(scene);
+                                if let Some(m) = render_mode.as_deref().and_then(parse_render_mode) {
+                                    engine.settings.render_mode = m;
+                                }
+                                if let Some(t) = theme.as_deref().and_then(parse_theme) {
+                                    engine.settings.theme = t;
+                                    self.prefs.theme = t;
+                                    if let Some(w) = &self.window {
+                                        apply_windows_dwm_style(w, t);
+                                    }
+                                }
+                                if let Some(g) = show_grid {
+                                    engine.settings.show_grid = g;
+                                }
+                                if let Some(b) = show_bounding_box {
+                                    engine.settings.show_bounding_box = b;
+                                }
+                                if let Some(h) = hide_all {
+                                    self.hud.hide_all = h;
+                                    engine.settings.hide_all_overlays = h;
+                                }
+                                if let Some(p) =
+                                    camera_preset.as_deref().and_then(parse_camera_preset)
+                                {
+                                    engine.apply_camera_preset(p);
+                                    engine.snap_camera_to_goal();
+                                }
+                                engine.update(1.0 / 60.0);
+                                thumb_png = engine.capture_thumbnail_png(320, 180).ok();
+                                Some(build_scene_summary(engine))
+                            } else {
+                                None
+                            };
+
+                            self.hud.expand_all_nodes(count);
+                            self.hud.show_left_panel = true;
+                            self.hud.show_right_panel = true;
+                            self.prefs.push_recent(&pb);
+                            if let Some(png) = thumb_png {
+                                let _ = AppPrefs::save_thumbnail(&pb, &png);
+                                self.install_thumb_texture(&pb, &png);
+                            }
+                            trim_unused_working_set();
+                            if let Some(w) = &self.window {
+                                w.set_title(&format!("3D Sonic Viewer — {label}"));
+                                w.set_minimized(false);
+                                w.focus_window();
+                            }
+                            self.pending_redraw = true;
+                            IpcResponse::Ok {
+                                message: format!("Opened {label} in Sonic 3D Viewer"),
+                                scene: summary,
+                                image: None,
+                            }
+                        }
+                        Err(e) => IpcResponse::Err {
+                            error: format!("Failed to load 3D model: {e}"),
+                        },
+                    }
+                }
+            }
+            IpcCommand::SetCamera {
+                preset,
+                yaw_deg,
+                pitch_deg,
+                distance,
+                projection,
+                reset,
+                focus_selected,
+            } => {
+                if let Some(engine) = &mut self.engine {
+                    if reset {
+                        engine.reset_view();
+                    }
+                    if focus_selected {
+                        engine.focus_selected_or_all();
+                    }
+                    if let Some(proj) = projection.as_deref().and_then(parse_projection) {
+                        engine.settings.projection = proj;
+                        engine.camera.projection = proj;
+                    }
+                    if let Some(p) = preset.as_deref().and_then(parse_camera_preset) {
+                        engine.apply_camera_preset(p);
+                    }
+                    if let Some(y) = yaw_deg {
+                        engine.camera.yaw_goal = y.to_radians();
+                    }
+                    if let Some(p) = pitch_deg {
+                        engine.camera.pitch_goal = p.clamp(-88.0, 88.0).to_radians();
+                    }
+                    if let Some(d) = distance {
+                        engine.camera.distance_goal = d.max(0.05);
+                    }
+                    engine.snap_camera_to_goal();
+                    engine.update(1.0 / 60.0);
+                    self.pending_redraw = true;
+                    IpcResponse::Ok {
+                        message: "Updated camera".into(),
+                        scene: Some(build_scene_summary(engine)),
+                        image: None,
+                    }
+                } else {
+                    IpcResponse::Err {
+                        error: "Engine not initialized".into(),
+                    }
+                }
+            }
+            IpcCommand::SetViewSettings {
+                render_mode,
+                theme,
+                show_grid,
+                show_bounding_box,
+                show_shadows,
+                backface_culling,
+                hide_all,
+                studio_preset,
+                exposure,
+            } => {
+                if let Some(engine) = &mut self.engine {
+                    if let Some(m) = render_mode.as_deref().and_then(parse_render_mode) {
+                        engine.settings.render_mode = m;
+                    }
+                    if let Some(t) = theme.as_deref().and_then(parse_theme) {
+                        engine.settings.theme = t;
+                        self.prefs.theme = t;
+                        if let Some(w) = &self.window {
+                            apply_windows_dwm_style(w, t);
+                        }
+                    }
+                    if let Some(g) = show_grid {
+                        engine.settings.show_grid = g;
+                    }
+                    if let Some(b) = show_bounding_box {
+                        engine.settings.show_bounding_box = b;
+                    }
+                    if let Some(s) = show_shadows {
+                        engine.settings.show_shadows = s;
+                        engine.invalidate_shadows();
+                    }
+                    if let Some(c) = backface_culling {
+                        engine.settings.backface_culling = c;
+                    }
+                    if let Some(h) = hide_all {
+                        self.hud.hide_all = h;
+                        engine.settings.hide_all_overlays = h;
+                    }
+                    if let Some(sp) = studio_preset.as_deref().and_then(parse_studio_preset) {
+                        engine.settings.studio_preset = sp;
+                    }
+                    if let Some(exp) = exposure {
+                        engine.settings.exposure = exp.clamp(0.2, 3.0);
+                    }
+                    engine.mark_dirty();
+                    self.pending_redraw = true;
+                    IpcResponse::Ok {
+                        message: "Updated view settings".into(),
+                        scene: Some(build_scene_summary(engine)),
+                        image: None,
+                    }
+                } else {
+                    IpcResponse::Err {
+                        error: "Engine not initialized".into(),
+                    }
+                }
+            }
+            IpcCommand::SelectNode {
+                query,
+                index,
+                isolate,
+                clear,
+            } => {
+                if let Some(engine) = &mut self.engine {
+                    if clear {
+                        engine.isolated_node = None;
+                        engine.select_node(None);
+                        engine.recompute_effective_visibility();
+                        engine.invalidate_shadows();
+                        self.pending_redraw = true;
+                        IpcResponse::Ok {
+                            message: "Cleared selection".into(),
+                            scene: Some(build_scene_summary(engine)),
+                            image: None,
+                        }
+                    } else {
+                        let found_id = index.filter(|&i| i < engine.scene.nodes.len()).or_else(
+                            || {
+                                let q = query.as_deref()?.to_lowercase();
+                                engine
+                                    .scene
+                                    .nodes
+                                    .iter()
+                                    .find(|n| n.name.to_lowercase().contains(&q))
+                                    .map(|n| n.id)
+                            },
+                        );
+                        if let Some(id) = found_id {
+                            if isolate {
+                                engine.isolated_node = None;
+                                engine.toggle_isolate_node(id);
+                            } else {
+                                engine.select_node(Some(id));
+                            }
+                            self.pending_redraw = true;
+                            IpcResponse::Ok {
+                                message: format!("Selected node #{id}"),
+                                scene: Some(build_scene_summary(engine)),
+                                image: None,
+                            }
+                        } else {
+                            IpcResponse::Err {
+                                error: "No matching node found".into(),
+                            }
+                        }
+                    }
+                } else {
+                    IpcResponse::Err {
+                        error: "Engine not initialized".into(),
+                    }
+                }
+            }
+            IpcCommand::InspectScene => {
+                if let Some(engine) = &self.engine {
+                    IpcResponse::Ok {
+                        message: "Scene inspected".into(),
+                        scene: Some(build_scene_summary(engine)),
+                        image: None,
+                    }
+                } else {
+                    IpcResponse::Err {
+                        error: "Engine not initialized".into(),
+                    }
+                }
+            }
+            IpcCommand::CaptureImage {
+                preset,
+                yaw_deg,
+                pitch_deg,
+                width,
+                height,
+                four_view,
+                transparent,
+                render_mode,
+                theme,
+                show_grid,
+                show_bounding_box,
+                save_path,
+            } => {
+                if let Some(engine) = &mut self.engine {
+                    match execute_capture_image(
+                        engine,
+                        preset.as_deref(),
+                        yaw_deg,
+                        pitch_deg,
+                        width,
+                        height,
+                        four_view,
+                        transparent,
+                        render_mode.as_deref(),
+                        theme.as_deref(),
+                        show_grid,
+                        show_bounding_box,
+                        save_path.as_deref(),
+                    ) {
+                        Ok(img) => {
+                            self.pending_redraw = true;
+                            IpcResponse::Ok {
+                                message: format!("Captured image to {}", img.saved_path),
+                                scene: None,
+                                image: Some(img),
+                            }
+                        }
+                        Err(e) => IpcResponse::Err { error: e },
+                    }
+                } else {
+                    IpcResponse::Err {
+                        error: "Engine not initialized".into(),
+                    }
+                }
+            }
+            IpcCommand::ClearScene => {
+                if let Some(engine) = &mut self.engine {
+                    engine.clear_scene();
+                }
+                self.hud.expanded_nodes.clear();
+                self.hud.search_query.clear();
+                self.hud.show_left_panel = false;
+                self.hud.show_right_panel = false;
+                trim_unused_working_set();
+                if let Some(w) = &self.window {
+                    w.set_title("3D Sonic Viewer");
+                }
+                self.pending_redraw = true;
+                IpcResponse::Ok {
+                    message: "Cleared workspace".into(),
+                    scene: None,
+                    image: None,
+                }
+            }
+        };
+        let _ = req.reply_tx.send(resp);
     }
 
     fn handle_ui_actions(&mut self, actions: Vec<UiAction>, event_loop: &ActiveEventLoop) {
@@ -521,6 +885,26 @@ impl DesktopApp {
                         engine.mark_dirty();
                     }
                     self.pending_redraw = true;
+                }
+                UiAction::CopyMcpConfig => {
+                    let exe = std::env::current_exe()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|_| "3d-sonic-viewer.exe".into());
+                    let cfg = serde_json::json!({
+                        "mcpServers": {
+                            "sonic-3d-viewer": {
+                                "command": exe,
+                                "args": ["--mcp"]
+                            }
+                        }
+                    });
+                    let json = serde_json::to_string_pretty(&cfg).unwrap_or_default();
+                    self.egui_ctx.copy_text(json);
+                    let msg = match self.hud.language {
+                        Language::English => "Copied MCP AI server config JSON to clipboard!",
+                        Language::Arabic => "تم نسخ إعداد ربط MCP للذكاء الاصطناعي إلى الحافظة!",
+                    };
+                    self.hud.set_toast(msg, false);
                 }
                 UiAction::RegisterOpenWith => match register_open_with() {
                     Ok(_) => {
@@ -1036,6 +1420,14 @@ impl ApplicationHandler<AsyncLoadResult> for DesktopApp {
         self.window_revealed = true;
         window.set_visible(true);
         window.request_redraw();
+        if self.bench_frames.is_none() {
+            let proxy = self.proxy.clone();
+            self._ipc_guard = start_live_ipc_server(move |req| {
+                proxy
+                    .send_event(AsyncLoadResult::Ipc(req))
+                    .map_err(|e| format!("GUI event loop unavailable: {e}"))
+            });
+        }
         self.kick_next_thumb_job();
     }
 
@@ -1455,6 +1847,21 @@ impl ApplicationHandler<AsyncLoadResult> for DesktopApp {
 }
 
 fn main() {
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args.iter().any(|a| a == "--mcp") {
+        // MCP stdio transport owns stdout exclusively; route any diagnostic errors to stderr only.
+        tracing_subscriber::fmt()
+            .with_writer(std::io::stderr)
+            .with_env_filter(tracing_subscriber::EnvFilter::new("error"))
+            .init();
+        mcp::run_mcp_stdio_server();
+        return;
+    }
+    if raw_args.iter().any(|a| a == "--mcp-config") {
+        mcp::print_mcp_config_snippet();
+        return;
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -1462,7 +1869,7 @@ fn main() {
         )
         .init();
 
-    let mut args = std::env::args().skip(1);
+    let mut args = raw_args.into_iter();
     let mut initial_path = None;
     let mut smoke_render_dir = None;
     let mut bench_frames = None;

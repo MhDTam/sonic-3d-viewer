@@ -27,6 +27,7 @@ pub enum UiAction {
     FpsLimitChanged(FrameRateLimit),
     RegisterOpenWith,
     UnregisterOpenWith,
+    CopyMcpConfig,
     WindowDrag,
     WindowMinimize,
     WindowToggleMaximize,
@@ -992,6 +993,25 @@ fn draw_top_pills(
                                 .clicked()
                             {
                                 actions.push(UiAction::ClearScene);
+                                ui.close_menu();
+                            }
+                            ui.separator();
+                            if ui
+                                .button(
+                                    RichText::new(lang.txt(
+                                        "Copy AI MCP Config (JSON)",
+                                        "نسخ إعداد MCP للذكاء الاصطناعي",
+                                    ))
+                                    .size(12.5)
+                                    .color(p.accent),
+                                )
+                                .on_hover_text(lang.txt(
+                                    "Copy ready-to-paste MCP server config for Antigravity, Claude Desktop, Cursor, etc.",
+                                    "نسخ إعداد الربط الجاهز لبرامج الذكاء الاصطناعي لعرض النماذج والتقاط الصور",
+                                ))
+                                .clicked()
+                            {
+                                actions.push(UiAction::CopyMcpConfig);
                                 ui.close_menu();
                             }
                             ui.separator();

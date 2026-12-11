@@ -113,7 +113,7 @@ pub struct SonicEngine {
     pub instance: wgpu::Instance,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
-    pub surface: wgpu::Surface<'static>,
+    pub surface: Option<wgpu::Surface<'static>>,
     pub config: wgpu::SurfaceConfiguration,
     pub sample_count: u32,
 
@@ -189,6 +189,33 @@ pub struct SonicEngine {
 }
 
 impl SonicEngine {
+    /// Initializes a headless (offscreen GPU) SonicEngine without needing an OS window —
+    /// ideal for MCP AI tool calls that render 3D models to PNG images cleanly in the background.
+    pub fn new_headless(width: u32, height: u32) -> Result<Self, EngineError> {
+        let backends = {
+            #[cfg(windows)]
+            {
+                wgpu::Backends::DX12
+            }
+            #[cfg(not(windows))]
+            {
+                wgpu::Backends::PRIMARY
+            }
+        };
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends,
+            ..Default::default()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+        }))
+        .ok_or(EngineError::NoAdapter)?;
+
+        Self::init_with_adapter(instance, None, adapter, width, height)
+    }
+
     pub fn new(
         target: impl Into<wgpu::SurfaceTarget<'static>>,
         width: u32,
@@ -237,6 +264,16 @@ impl SonicEngine {
             }
         };
 
+        Self::init_with_adapter(instance, Some(surface), adapter, width, height)
+    }
+
+    fn init_with_adapter(
+        instance: wgpu::Instance,
+        surface: Option<wgpu::Surface<'static>>,
+        adapter: wgpu::Adapter,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, EngineError> {
         let (device, queue) = pollster::block_on(adapter.request_device(
             &wgpu::DeviceDescriptor {
                 label: Some("Sonic 3D Device"),
@@ -249,18 +286,26 @@ impl SonicEngine {
         ))
         .map_err(|e| EngineError::RequestDevice(e.to_string()))?;
 
-        let caps = surface.get_capabilities(&adapter);
-        let surface_format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|f| !f.is_srgb())
-            .unwrap_or(caps.formats[0]);
-
-        let present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Fifo) {
-            wgpu::PresentMode::Fifo
+        let (surface_format, present_mode, alpha_mode) = if let Some(surf) = &surface {
+            let caps = surf.get_capabilities(&adapter);
+            let fmt = caps
+                .formats
+                .iter()
+                .copied()
+                .find(|f| !f.is_srgb())
+                .unwrap_or(caps.formats[0]);
+            let pm = if caps.present_modes.contains(&wgpu::PresentMode::Fifo) {
+                wgpu::PresentMode::Fifo
+            } else {
+                caps.present_modes[0]
+            };
+            (fmt, pm, caps.alpha_modes[0])
         } else {
-            caps.present_modes[0]
+            (
+                wgpu::TextureFormat::Rgba8Unorm,
+                wgpu::PresentMode::Fifo,
+                wgpu::CompositeAlphaMode::Opaque,
+            )
         };
 
         let config = wgpu::SurfaceConfiguration {
@@ -269,11 +314,13 @@ impl SonicEngine {
             width: width.max(1),
             height: height.max(1),
             present_mode,
-            alpha_mode: caps.alpha_modes[0],
+            alpha_mode,
             view_formats: vec![],
             desired_maximum_frame_latency: 1,
         };
-        surface.configure(&device, &config);
+        if let Some(surf) = &surface {
+            surf.configure(&device, &config);
+        }
 
         // Lean 1x native HiDPI target (eliminates ~35-50 MB of 4x MSAA render targets)
         let sample_count = 1;
@@ -817,7 +864,9 @@ impl SonicEngine {
         }
         self.config.width = width;
         self.config.height = height;
-        self.surface.configure(&self.device, &self.config);
+        if let Some(surf) = &self.surface {
+            surf.configure(&self.device, &self.config);
+        }
         let (msaa, depth) = create_viewport_targets(
             &self.device,
             width,
@@ -1064,6 +1113,14 @@ impl SonicEngine {
             self.camera.target_goal = self.scene.bounds.center();
         }
         self.camera.apply_preset(preset);
+        self.dirty = true;
+    }
+
+    pub fn snap_camera_to_goal(&mut self) {
+        self.camera.yaw = self.camera.yaw_goal;
+        self.camera.pitch = self.camera.pitch_goal;
+        self.camera.distance = self.camera.distance_goal;
+        self.camera.target = self.camera.target_goal;
         self.dirty = true;
     }
 
@@ -1372,10 +1429,13 @@ impl SonicEngine {
     where
         F: FnOnce(&wgpu::Device, &wgpu::Queue, &mut wgpu::CommandEncoder, &wgpu::TextureView),
     {
-        let output = match self.surface.get_current_texture() {
+        let Some(surf) = &self.surface else {
+            return Ok(());
+        };
+        let output = match surf.get_current_texture() {
             Ok(tex) => tex,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                self.surface.configure(&self.device, &self.config);
+                surf.configure(&self.device, &self.config);
                 return Ok(());
             }
             Err(wgpu::SurfaceError::Timeout) => return Ok(()),
@@ -1422,6 +1482,77 @@ impl SonicEngine {
         let width = (self.config.width * scale).min(4096).max(64);
         let height = (self.config.height * scale).min(4096).max(64);
         self.capture_offscreen_png(width, height, transparent_bg)
+    }
+
+    /// Renders the current camera and settings at exact requested dimensions to PNG bytes.
+    pub fn capture_view_png(
+        &mut self,
+        width: u32,
+        height: u32,
+        transparent_bg: bool,
+    ) -> Result<Vec<u8>, EngineError> {
+        let width = width.clamp(64, 2048);
+        let height = height.clamp(64, 2048);
+        self.capture_offscreen_png(width, height, transparent_bg)
+    }
+
+    /// Renders a crisp 2×2 4-view studio contact sheet (Iso | Front / Right | Top) into a single PNG,
+    /// preserving the active camera state cleanly afterwards.
+    pub fn capture_four_view_sheet_png(
+        &mut self,
+        tile_w: u32,
+        tile_h: u32,
+    ) -> Result<Vec<u8>, EngineError> {
+        let tw = tile_w.clamp(160, 1024);
+        let th = tile_h.clamp(120, 1024);
+        let saved_cam = self.camera.clone();
+        let saved_proj = self.settings.projection;
+
+        let presets = [
+            (crate::settings::CameraPreset::Iso, crate::settings::ProjectionMode::Perspective),
+            (crate::settings::CameraPreset::Front, crate::settings::ProjectionMode::Orthographic),
+            (crate::settings::CameraPreset::Right, crate::settings::ProjectionMode::Orthographic),
+            (crate::settings::CameraPreset::Top, crate::settings::ProjectionMode::Orthographic),
+        ];
+
+        let border = 2u32;
+        let full_w = tw * 2 + border;
+        let full_h = th * 2 + border;
+        let div_col = if self.settings.theme == ThemeMode::Dark {
+            image::Rgba([52, 64, 86, 255])
+        } else {
+            image::Rgba([168, 180, 198, 255])
+        };
+        let mut sheet = image::RgbaImage::from_pixel(full_w, full_h, div_col);
+
+        let result: Result<Vec<u8>, EngineError> = (|| {
+            for (idx, (preset, proj)) in presets.iter().enumerate() {
+                self.settings.projection = *proj;
+                self.camera.projection = *proj;
+                if !self.scene.is_empty() {
+                    self.camera.frame_aabb(self.scene.bounds, true);
+                }
+                self.apply_camera_preset(*preset);
+                self.snap_camera_to_goal();
+                let png = self.capture_offscreen_png(tw, th, false)?;
+                let tile = image::load_from_memory(&png)
+                    .map_err(|e| EngineError::Screenshot(e.to_string()))?
+                    .to_rgba8();
+                let ox = if idx % 2 == 0 { 0 } else { tw + border };
+                let oy = if idx < 2 { 0 } else { th + border };
+                image::imageops::overlay(&mut sheet, &tile, ox as i64, oy as i64);
+            }
+            let mut out = Vec::new();
+            sheet
+                .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+                .map_err(|e| EngineError::Screenshot(e.to_string()))?;
+            Ok(out)
+        })();
+
+        self.camera = saved_cam;
+        self.settings.projection = saved_proj;
+        self.dirty = true;
+        result
     }
 
     /// Renders a clean, studio-lit PBR thumbnail PNG (no grid or bounding-box overlays) for Recent Files cards.
