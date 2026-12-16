@@ -95,7 +95,7 @@ def make_poster_or_box(logo: Image.Image, width: int, height: int) -> Image.Imag
     f_title = ImageFont.truetype(str(FONT_SEMI), int(min_side * 0.082))
     f_sub = ImageFont.truetype(str(FONT_REG), int(min_side * 0.034))
 
-    title = "Sonic 3D Viewer"
+    title = "3D Sonic Viewer"
     tb = draw.textbbox((0, 0), title, font=f_title)
     tx = (width - (tb[2] - tb[0])) // 2
     ty = cy + nh // 2 + int(height * 0.05)
@@ -133,7 +133,7 @@ def make_hero_banner(logo: Image.Image, width: int = 1920, height: int = 1080) -
 
     tx = int(width * 0.45)
     ty = int(height * 0.34)
-    draw.text((tx, ty), "Sonic 3D Viewer", font=f_title, fill=(248, 250, 255, 255))
+    draw.text((tx, ty), "3D Sonic Viewer", font=f_title, fill=(248, 250, 255, 255))
     draw.text((tx, ty + 148), "Ultra-lightweight Rust PBR 3D viewer", font=f_sub, fill=(196, 214, 245, 245))
     draw.text((tx, ty + 224), "GLB • GLTF • OBJ • STL • PLY • HDR • Built-in AI MCP", font=f_meta, fill=(148, 174, 215, 230))
     return bg.convert("RGB")
