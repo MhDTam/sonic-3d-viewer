@@ -23,3 +23,7 @@ desktop.ini
 .vscode/
 .idea/
 *.iml
+
+# Microsoft Store local build output and private identity
+output/
+store/store-identity.local.json
