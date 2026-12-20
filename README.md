@@ -9,6 +9,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-orange.svg)](https://www.rust-lang.org/)
 [![Platform: Windows & Android](https://img.shields.io/badge/Platform-Windows%20%7C%20Android-2563EB.svg)](#quick-start-windows)
+[![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-Get%20it%20on%20Windows-0078D4?logo=windows&logoColor=white)](https://apps.microsoft.com/detail/9mxq6ftn2dkt)
+
+<br />
+
+<a href="https://apps.microsoft.com/detail/9mxq6ftn2dkt"><strong>Download on the Microsoft Store</strong></a> · <a href="../../releases/latest"><strong>GitHub Releases (Portable + Auto-Update)</strong></a>
 
 <br />
 

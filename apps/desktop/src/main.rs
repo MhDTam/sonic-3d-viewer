@@ -8,6 +8,7 @@ mod ipc;
 mod mcp;
 mod recent;
 mod theme;
+mod updater;
 mod win_integration;
 
 use fonts::{configure_fonts, load_logo_texture, load_window_icon};
@@ -45,6 +46,7 @@ enum AsyncLoadResult {
     Hdr(Result<HdrImage, String>),
     ThumbScene(PathBuf, Result<SceneData, String>),
     Ipc(LiveIpcRequest),
+    Update(updater::UpdateEvent),
 }
 
 struct DesktopApp {
@@ -89,6 +91,7 @@ struct DesktopApp {
     pending_thumb_paths: VecDeque<PathBuf>,
     thumb_job_active: bool,
     _ipc_guard: Option<LiveIpcServerGuard>,
+    updater: updater::UpdaterHandle,
     proxy: EventLoopProxy<AsyncLoadResult>,
 }
 
@@ -104,6 +107,13 @@ impl DesktopApp {
         let mut hud = HudState::default();
         hud.language = prefs.language;
 
+        let updater = updater::UpdaterHandle::new();
+        if smoke_render_dir.is_none() && bench_frames.is_none() && !updater::is_msix_packaged() {
+            let p_upd = proxy.clone();
+            updater.check_async(4, move |ev| {
+                let _ = p_upd.send_event(AsyncLoadResult::Update(ev));
+            });
+        }
         Self {
             initial_path,
             smoke_render_dir,
@@ -140,6 +150,7 @@ impl DesktopApp {
             pending_thumb_paths: VecDeque::new(),
             thumb_job_active: false,
             _ipc_guard: None,
+            updater,
             proxy,
         }
     }
@@ -345,6 +356,49 @@ impl DesktopApp {
                 self.hud.set_toast(toast, false);
                 if let Some(w) = &self.window {
                     w.set_title(&format!("3D Sonic Viewer — {label}"));
+                    w.request_redraw();
+                }
+            }
+            AsyncLoadResult::Update(ev) => {
+                match ev {
+                    updater::UpdateEvent::Checking => {
+                        let msg = match self.hud.language {
+                            Language::English => "Checking for updates...",
+                            Language::Arabic => "جاري التحقق من التحديثات...",
+                        };
+                        self.hud.set_toast(msg, false);
+                    }
+                    updater::UpdateEvent::UpToDate { silent } => {
+                        self.hud.update_available = None;
+                        self.hud.update_progress = None;
+                        if !silent {
+                            let msg = match self.hud.language {
+                                Language::English => "You are on the latest version!",
+                                Language::Arabic => "أنت تستخدم أحدث إصدار!",
+                            };
+                            self.hud.set_toast(msg, false);
+                        }
+                    }
+                    updater::UpdateEvent::Available(info) => {
+                        self.hud.update_available = Some(info);
+                        self.hud.update_dismissed = false;
+                        self.hud.update_progress = None;
+                    }
+                    updater::UpdateEvent::Progress(f) => {
+                        self.hud.update_progress = Some(f);
+                    }
+                    updater::UpdateEvent::Installing => {
+                        self.hud.update_installing = true;
+                        std::process::exit(0);
+                    }
+                    updater::UpdateEvent::Error(e) => {
+                        self.hud.update_progress = None;
+                        self.hud.update_installing = false;
+                        self.hud.set_toast(format!("Update check: {e}"), true);
+                    }
+                }
+                self.pending_redraw = true;
+                if let Some(w) = &self.window {
                     w.request_redraw();
                 }
             }
@@ -885,6 +939,21 @@ impl DesktopApp {
                         engine.mark_dirty();
                     }
                     self.pending_redraw = true;
+                }
+                UiAction::CheckForUpdates => {
+                    let p_upd = self.proxy.clone();
+                    self.updater.check_async(0, move |ev| {
+                        let _ = p_upd.send_event(AsyncLoadResult::Update(ev));
+                    });
+                }
+                UiAction::InstallUpdate(info) => {
+                    let p_upd = self.proxy.clone();
+                    self.updater.install_async(info, move |ev| {
+                        let _ = p_upd.send_event(AsyncLoadResult::Update(ev));
+                    });
+                }
+                UiAction::DismissUpdate => {
+                    self.hud.update_dismissed = true;
                 }
                 UiAction::CopyMcpConfig => {
                     let exe = std::env::current_exe()

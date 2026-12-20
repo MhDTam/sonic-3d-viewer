@@ -28,6 +28,9 @@ pub enum UiAction {
     RegisterOpenWith,
     UnregisterOpenWith,
     CopyMcpConfig,
+    CheckForUpdates,
+    InstallUpdate(crate::updater::UpdateInfo),
+    DismissUpdate,
     WindowDrag,
     WindowMinimize,
     WindowToggleMaximize,
@@ -48,6 +51,10 @@ pub struct HudState {
     pub loading_label: Option<String>,
     pub toast_message: Option<(String, bool, std::time::Instant)>,
     pub recent_thumbs: HashMap<PathBuf, TextureHandle>,
+    pub update_available: Option<crate::updater::UpdateInfo>,
+    pub update_dismissed: bool,
+    pub update_progress: Option<f32>,
+    pub update_installing: bool,
 }
 
 impl Default for HudState {
@@ -67,6 +74,10 @@ impl Default for HudState {
             loading_label: None,
             toast_message: None,
             recent_thumbs: HashMap::new(),
+            update_available: None,
+            update_dismissed: false,
+            update_progress: None,
+            update_installing: false,
         }
     }
 }
@@ -239,6 +250,70 @@ pub fn draw_hud(
     }
     if clear_toast {
         hud.toast_message = None;
+    }
+
+    // Subtle non-intrusive GitHub update notification pill (disabled on Microsoft Store builds)
+    if !crate::updater::is_msix_packaged() && !hud.update_dismissed {
+        if let Some(info) = hud.update_available.clone() {
+            egui::Area::new(egui::Id::new("update_pill"))
+                .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 96.0))
+                .order(egui::Order::Foreground)
+                .fade_in(false)
+                .show(ctx, |ui| {
+                    egui::Frame::new()
+                        .fill(palette.pill_bg)
+                        .stroke(Stroke::new(1.2_f32, palette.accent))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(egui::Margin::symmetric(14, 8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let label = if hud.update_installing {
+                                    lang.txt(
+                                        "Installing update & restarting...",
+                                        "جاري التثبيت وإعادة التشغيل...",
+                                    )
+                                } else if let Some(p) = hud.update_progress {
+                                    if lang == Language::Arabic {
+                                        format!("جاري تحميل التحديث v{}... {:.0}%", info.version, p * 100.0)
+                                    } else {
+                                        format!("Downloading v{}... {:.0}%", info.version, p * 100.0)
+                                    }
+                                } else if lang == Language::Arabic {
+                                    format!("تحديث جديد متوفر: v{}", info.version)
+                                } else {
+                                    format!("Update v{} available", info.version)
+                                };
+                                ui.label(
+                                    RichText::new(lang.format_rtl(&label))
+                                        .size(12.5)
+                                        .color(palette.text_primary),
+                                );
+                                if hud.update_progress.is_none() && !hud.update_installing {
+                                    if pill_button(
+                                        ui,
+                                        &lang.txt("Update Now", "تحديث الآن"),
+                                        true,
+                                        palette,
+                                    )
+                                    .clicked()
+                                    {
+                                        actions.push(UiAction::InstallUpdate(info));
+                                    }
+                                    if ui
+                                        .button(
+                                            RichText::new(lang.txt("Later", "لاحقاً"))
+                                                .size(11.5)
+                                                .color(palette.text_secondary),
+                                        )
+                                        .clicked()
+                                    {
+                                        actions.push(UiAction::DismissUpdate);
+                                    }
+                                }
+                            });
+                        });
+                });
+        }
     }
 
     actions
@@ -1015,6 +1090,22 @@ fn draw_top_pills(
                                 ui.close_menu();
                             }
                             ui.separator();
+                            if !crate::updater::is_msix_packaged() {
+                                if ui
+                                    .button(
+                                        RichText::new(lang.txt(
+                                            "Check for Updates (GitHub)...",
+                                            "فحص التحديثات المباشرة...",
+                                        ))
+                                        .size(12.5),
+                                    )
+                                    .clicked()
+                                {
+                                    actions.push(UiAction::CheckForUpdates);
+                                    ui.close_menu();
+                                }
+                                ui.separator();
+                            }
                             if hud.open_with_registered {
                                 ui.label(
                                     RichText::new(lang.txt(
