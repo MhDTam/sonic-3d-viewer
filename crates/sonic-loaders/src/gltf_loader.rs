@@ -246,9 +246,9 @@ fn load_gltf_internal(
                 let needs_normal_map = primitive.material().normal_texture().is_some();
 
                 let mut vertices = Vec::with_capacity(vert_count);
-                for i in 0..vert_count {
+                for (i, position) in positions.iter().enumerate() {
                     vertices.push(Vertex {
-                        position: positions[i],
+                        position: *position,
                         normal: normals
                             .as_ref()
                             .and_then(|n| n.get(i).copied())
