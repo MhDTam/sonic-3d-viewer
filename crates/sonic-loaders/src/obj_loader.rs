@@ -50,6 +50,9 @@ fn build_obj_scene(
     mtls: Vec<tobj::Material>,
     base_dir: Option<&Path>,
 ) -> Result<SceneData, LoaderError> {
+    if models.iter().all(|model| model.mesh.positions.is_empty()) {
+        return Err(LoaderError::Obj("OBJ file contains no geometry".into()));
+    }
     let mut textures: Vec<TextureData> = Vec::new();
     let mut tex_cache: HashMap<(String, bool), usize> = HashMap::new();
 
