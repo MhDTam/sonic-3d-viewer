@@ -1917,8 +1917,39 @@ impl ApplicationHandler<AsyncLoadResult> for DesktopApp {
     }
 }
 
+fn help_text() -> &'static str {
+    "\
+3D Sonic Viewer
+
+Usage:
+  3d-sonic-viewer [FILE] [OPTIONS]
+
+Options:
+  -h, --help                 Show this help and exit
+  -V, --version              Print the version and exit
+      --mcp                  Run the MCP stdio server
+      --mcp-config           Print an MCP client configuration snippet
+      --register-open-with   Register the app in the Windows Open with menu
+      --unregister-open-with Remove the app from the Windows Open with menu
+      --smoke-render <DIR>   Render a smoke-test image into DIR
+      --bench-frames <N>     Render N frames and report timings
+      --bench-fps <RATE>     Frame cap for benchmarks: 30, 60, 120, vsync
+      --bench-load <FILE>    Load FILE, report timing and exit
+
+FILE is a .glb, .gltf, .obj, .stl or .ply model.
+"
+}
+
 fn main() {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if raw_args.iter().any(|a| a == "--help" || a == "-h") {
+        print!("{}", help_text());
+        return;
+    }
+    if raw_args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("{}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     if raw_args.iter().any(|a| a == "--mcp") {
         // MCP stdio transport owns stdout exclusively; route any diagnostic errors to stderr only.
         tracing_subscriber::fmt()
@@ -2030,4 +2061,29 @@ fn main() {
     event_loop
         .run_app(&mut app)
         .expect("Failed to run 3D Sonic Viewer");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::help_text;
+
+    #[test]
+    fn help_lists_every_flag() {
+        let help = help_text();
+        for flag in [
+            "--help",
+            "--version",
+            "--mcp",
+            "--mcp-config",
+            "--register-open-with",
+            "--unregister-open-with",
+            "--smoke-render",
+            "--bench-frames",
+            "--bench-fps",
+            "--bench-load",
+        ] {
+            assert!(help.contains(flag), "help is missing {flag}");
+        }
+        assert!(help.contains("3d-sonic-viewer [FILE] [OPTIONS]"));
+    }
 }
