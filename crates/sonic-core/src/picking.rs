@@ -45,7 +45,7 @@ pub fn pick_node(
             if ray_aabb_hit(local_origin, local_dir, prim.bounds, f32::INFINITY).is_none() {
                 continue;
             }
-            for tri in prim.indices.chunks_exact(3) {
+            for tri in prim.indices.as_chunks::<3>().0 {
                 let p0 = Vec3::from_array(prim.vertices[tri[0] as usize].position);
                 let p1 = Vec3::from_array(prim.vertices[tri[1] as usize].position);
                 let p2 = Vec3::from_array(prim.vertices[tri[2] as usize].position);

@@ -62,9 +62,11 @@ fn camera_framing_and_picking_hit_demo_model() {
 #[test]
 fn animation_player_advances_and_loops() {
     let scene = create_demo_robotic_arm_scene();
-    let mut anim = AnimationPlayer::default();
-    anim.playing = true;
-    anim.looping = true;
+    let mut anim = AnimationPlayer {
+        playing: true,
+        looping: true,
+        ..Default::default()
+    };
     assert!(anim.advance(&scene, 2.5));
     let overrides = anim.evaluate(&scene).expect("Demo has animation clip");
     assert_eq!(overrides.len(), scene.nodes.len());
