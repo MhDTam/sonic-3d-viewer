@@ -1,0 +1,81 @@
+name: Bug report
+description: Report a crash, a bad render, or a model that loads incorrectly
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve Sonic 3D Viewer. Please search the existing issues before filing a new one.
+
+        Attach or link only models that you are allowed to share.
+  - type: input
+    id: model
+    attributes:
+      label: Model file or link
+      description: Attach the model to this issue, or paste a public link. Tell us the format if the extension is unclear.
+      placeholder: model.glb, or https://example.com/model.zip
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 10
+        - Windows 11
+        - Linux
+        - macOS
+        - Android
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+      description: The graphics card and driver version reported by your system.
+      placeholder: NVIDIA RTX 3060, driver 555.42
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What did you do before the problem appeared?
+      placeholder: |
+        1. Open model.glb
+        2. Switch to the wireframe mode
+        3. Orbit the camera
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should have happened?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead? Include any error message or console output.
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot or recording
+      description: Drag an image or video here if the problem is visible.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and did not find this problem.
+          required: true
+        - label: I can share the model file or a link to it.
+          required: false
