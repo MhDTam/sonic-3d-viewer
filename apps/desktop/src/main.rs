@@ -1014,14 +1014,31 @@ impl DesktopApp {
                         .save_file()
                     {
                         match engine.capture_screenshot_png(scale, transparent) {
-                            Ok(bytes) => match std::fs::write(&save_path, bytes) {
+                            Ok(capture) => match std::fs::write(&save_path, capture.png) {
                                 Ok(_) => {
-                                    let msg = match self.hud.language {
-                                        Language::English => {
-                                            format!("Saved screenshot: {}", save_path.display())
+                                    let msg = if capture.scale < scale {
+                                        match self.hud.language {
+                                            Language::English => format!(
+                                                "Saved screenshot at {}x because {}x exceeds the texture limit: {}",
+                                                capture.scale,
+                                                scale,
+                                                save_path.display()
+                                            ),
+                                            Language::Arabic => format!(
+                                                "تم حفظ الصورة بدقة {}x لأن {}x يتجاوز الحد الأقصى لأبعاد الصورة: {}",
+                                                capture.scale,
+                                                scale,
+                                                save_path.display()
+                                            ),
                                         }
-                                        Language::Arabic => {
-                                            format!("تم حفظ الصورة: {}", save_path.display())
+                                    } else {
+                                        match self.hud.language {
+                                            Language::English => {
+                                                format!("Saved screenshot: {}", save_path.display())
+                                            }
+                                            Language::Arabic => {
+                                                format!("تم حفظ الصورة: {}", save_path.display())
+                                            }
                                         }
                                     };
                                     self.hud.set_toast(msg, false);
@@ -1142,10 +1159,10 @@ impl DesktopApp {
             pixels_per_point: scale,
         };
 
-        let Ok(scene_png) = engine.capture_screenshot_png(1, false) else {
+        let Ok(scene) = engine.capture_screenshot_png(1, false) else {
             return;
         };
-        let Ok(scene_img) = image::load_from_memory(&scene_png).map(|i| i.to_rgba8()) else {
+        let Ok(scene_img) = image::load_from_memory(&scene.png).map(|i| i.to_rgba8()) else {
             return;
         };
 
