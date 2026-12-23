@@ -1479,8 +1479,8 @@ impl SonicEngine {
         transparent_bg: bool,
     ) -> Result<Vec<u8>, EngineError> {
         let scale = scale.clamp(1, 2);
-        let width = (self.config.width * scale).min(4096).max(64);
-        let height = (self.config.height * scale).min(4096).max(64);
+        let width = (self.config.width * scale).clamp(64, 4096);
+        let height = (self.config.height * scale).clamp(64, 4096);
         self.capture_offscreen_png(width, height, transparent_bg)
     }
 
@@ -1680,7 +1680,7 @@ impl SonicEngine {
             let start = row * padded_bpr as usize;
             let row_slice = &data[start..start + unpadded_bpr as usize];
             if is_bgra {
-                for px in row_slice.chunks_exact(4) {
+                for px in row_slice.as_chunks::<4>().0 {
                     rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
                 }
             } else {
@@ -2544,7 +2544,7 @@ fn build_frame_bind_group(
 /// Fast cache-friendly edge extraction using packed `u64` sort + dedup (5x faster than HashSet).
 fn build_wireframe_indices(tri_indices: &[u32]) -> Vec<u32> {
     let mut keys = Vec::with_capacity(tri_indices.len());
-    for tri in tri_indices.chunks_exact(3) {
+    for tri in tri_indices.as_chunks::<3>().0 {
         for (a, b) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {
             let (lo, hi) = if a < b { (a, b) } else { (b, a) };
             keys.push(((lo as u64) << 32) | (hi as u64));
