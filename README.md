@@ -45,7 +45,7 @@
   - Dedicated frameless custom title bar matching **Dark** (default) and eye-friendly **Semi-Light** themes with zero white startup flash.
   - Full **English & Arabic (RTL)** bilingual UI with contextual Arabic shaping.
   - Visual **Recent Files 3D Thumbnail Gallery** with automatic PBR preview capture and one-click single or bulk deletion.
-  - Interactive 3D orientation compass, click-to-select & isolate scene inspector, dashed 3D bounding box with projected `W / H / D` dimensions, infinite anti-aliased ground grid, soft PCF contact shadows, and `1x` / `2x` PNG screenshot export (with optional transparency).
+  - Interactive 3D orientation compass, click-to-select & isolate scene inspector, dashed 3D bounding box with projected `W / H / D` dimensions, infinite anti-aliased ground grid, soft PCF contact shadows, and `1x` / `2x` / `4x` PNG screenshot export (with optional transparency).
   - High-precision frame rate limiter (`30` / `60` / `120` / native `VSync`).
   - Native Windows **Open With** integration with custom file-association icons.
 - **Built-in AI MCP Server (`--mcp`):** Connect directly to **Antigravity, Claude Desktop, Cursor, Windsurf, or Gemini CLI** so AI assistants can display 3D models live on your screen, inspect exact geometry/dimensions, control camera & render modes, and render single-view or 2×2 4-view studio PNG previews directly back to the AI.
