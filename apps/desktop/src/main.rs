@@ -104,8 +104,10 @@ impl DesktopApp {
         proxy: EventLoopProxy<AsyncLoadResult>,
     ) -> Self {
         let prefs = AppPrefs::load();
-        let mut hud = HudState::default();
-        hud.language = prefs.language;
+        let hud = HudState {
+            language: prefs.language,
+            ..Default::default()
+        };
 
         let updater = updater::UpdaterHandle::new();
         if smoke_render_dir.is_none() && bench_frames.is_none() && !updater::is_msix_packaged() {
@@ -500,7 +502,7 @@ impl DesktopApp {
                             self.pending_redraw = true;
                             IpcResponse::Ok {
                                 message: format!("Applied HDR environment: {label}"),
-                                scene: summary,
+                                scene: summary.map(Box::new),
                                 image: None,
                             }
                         }
@@ -566,7 +568,7 @@ impl DesktopApp {
                             self.pending_redraw = true;
                             IpcResponse::Ok {
                                 message: format!("Opened {label} in Sonic 3D Viewer"),
-                                scene: summary,
+                                scene: summary.map(Box::new),
                                 image: None,
                             }
                         }
@@ -613,7 +615,7 @@ impl DesktopApp {
                     self.pending_redraw = true;
                     IpcResponse::Ok {
                         message: "Updated camera".into(),
-                        scene: Some(build_scene_summary(engine)),
+                        scene: Some(Box::new(build_scene_summary(engine))),
                         image: None,
                     }
                 } else {
@@ -671,7 +673,7 @@ impl DesktopApp {
                     self.pending_redraw = true;
                     IpcResponse::Ok {
                         message: "Updated view settings".into(),
-                        scene: Some(build_scene_summary(engine)),
+                        scene: Some(Box::new(build_scene_summary(engine))),
                         image: None,
                     }
                 } else {
@@ -695,7 +697,7 @@ impl DesktopApp {
                         self.pending_redraw = true;
                         IpcResponse::Ok {
                             message: "Cleared selection".into(),
-                            scene: Some(build_scene_summary(engine)),
+                            scene: Some(Box::new(build_scene_summary(engine))),
                             image: None,
                         }
                     } else {
@@ -720,7 +722,7 @@ impl DesktopApp {
                             self.pending_redraw = true;
                             IpcResponse::Ok {
                                 message: format!("Selected node #{id}"),
-                                scene: Some(build_scene_summary(engine)),
+                                scene: Some(Box::new(build_scene_summary(engine))),
                                 image: None,
                             }
                         } else {
@@ -739,7 +741,7 @@ impl DesktopApp {
                 if let Some(engine) = &self.engine {
                     IpcResponse::Ok {
                         message: "Scene inspected".into(),
-                        scene: Some(build_scene_summary(engine)),
+                        scene: Some(Box::new(build_scene_summary(engine))),
                         image: None,
                     }
                 } else {
@@ -783,7 +785,7 @@ impl DesktopApp {
                             IpcResponse::Ok {
                                 message: format!("Captured image to {}", img.saved_path),
                                 scene: None,
-                                image: Some(img),
+                                image: Some(Box::new(img)),
                             }
                         }
                         Err(e) => IpcResponse::Err { error: e },
@@ -1170,7 +1172,7 @@ impl DesktopApp {
         );
         let mut upload_bytes = scene_img.into_raw();
         if is_bgra {
-            for px in upload_bytes.chunks_exact_mut(4) {
+            for px in upload_bytes.as_chunks_mut::<4>().0 {
                 px.swap(0, 2);
             }
         }
@@ -1264,7 +1266,7 @@ impl DesktopApp {
                 let start = row * padded as usize;
                 let row_s = &data[start..start + unpadded as usize];
                 if is_bgra {
-                    for px in row_s.chunks_exact(4) {
+                    for px in row_s.as_chunks::<4>().0 {
                         rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
                     }
                 } else {

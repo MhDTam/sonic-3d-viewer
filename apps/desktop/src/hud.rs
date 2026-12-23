@@ -1666,8 +1666,8 @@ fn draw_node_row(
                             {
                                 *action_toggle_iso = Some(node_id);
                             }
-                        } else if is_selected {
-                            if ui
+                        } else if is_selected
+                            && ui
                                 .add(
                                     egui::Button::new(
                                         RichText::new(lang.txt("ISO", "عزل"))
@@ -1678,9 +1678,8 @@ fn draw_node_row(
                                 )
                                 .on_hover_text(lang.txt("Isolate this part", "عزل هذا الجزء"))
                                 .clicked()
-                            {
-                                *action_toggle_iso = Some(node_id);
-                            }
+                        {
+                            *action_toggle_iso = Some(node_id);
                         }
                     });
                 });
