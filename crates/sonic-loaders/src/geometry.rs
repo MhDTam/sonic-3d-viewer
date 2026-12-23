@@ -12,7 +12,7 @@ pub fn compute_aabb(vertices: &[Vertex]) -> Aabb {
 /// Computes smooth area-weighted vertex normals for indexed triangles.
 pub fn compute_smooth_normals(vertices: &mut [Vertex], indices: &[u32]) {
     let mut accum = vec![Vec3::ZERO; vertices.len()];
-    for tri in indices.chunks_exact(3) {
+    for tri in indices.as_chunks::<3>().0 {
         let i0 = tri[0] as usize;
         let i1 = tri[1] as usize;
         let i2 = tri[2] as usize;
@@ -27,7 +27,7 @@ pub fn compute_smooth_normals(vertices: &mut [Vertex], indices: &[u32]) {
         accum[i1] += n;
         accum[i2] += n;
     }
-    for (v, n) in vertices.iter_mut().zip(accum.into_iter()) {
+    for (v, n) in vertices.iter_mut().zip(accum) {
         let normal = if n.length_squared() > 1e-12 {
             n.normalize()
         } else {
@@ -48,7 +48,7 @@ pub fn generate_tangents(vertices: &mut [Vertex], indices: &[u32]) {
     let mut tan1 = vec![Vec3::ZERO; n_verts];
     let mut tan2 = vec![Vec3::ZERO; n_verts];
 
-    for tri in indices.chunks_exact(3) {
+    for tri in indices.as_chunks::<3>().0 {
         let i0 = tri[0] as usize;
         let i1 = tri[1] as usize;
         let i2 = tri[2] as usize;
