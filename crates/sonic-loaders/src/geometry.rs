@@ -9,6 +9,22 @@ pub fn compute_aabb(vertices: &[Vertex]) -> Aabb {
     aabb
 }
 
+/// Drops every triangle that refers to a vertex outside `vertex_count`, and any trailing
+/// indices that don't form a whole triangle, so later code can index vertices directly.
+pub fn drop_invalid_triangles(indices: &mut Vec<u32>, vertex_count: usize) {
+    let in_range = |i: u32| (i as usize) < vertex_count;
+    if indices.len().is_multiple_of(3) && indices.iter().all(|&i| in_range(i)) {
+        return;
+    }
+    let valid: Vec<u32> = indices
+        .chunks_exact(3)
+        .filter(|tri| tri.iter().all(|&i| in_range(i)))
+        .flatten()
+        .copied()
+        .collect();
+    *indices = valid;
+}
+
 /// Computes smooth area-weighted vertex normals for indexed triangles.
 pub fn compute_smooth_normals(vertices: &mut [Vertex], indices: &[u32]) {
     let mut accum = vec![Vec3::ZERO; vertices.len()];

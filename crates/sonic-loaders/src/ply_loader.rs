@@ -1,4 +1,4 @@
-use crate::geometry::{compute_aabb, compute_smooth_normals};
+use crate::geometry::{compute_aabb, compute_smooth_normals, drop_invalid_triangles};
 use crate::types::{
     MaterialData, MeshData, NodeTransform, PrimitiveData, SceneData, SceneNode, Vertex,
 };
@@ -113,6 +113,9 @@ fn load_ply_from_reader<R: BufRead>(
             }
         }
     }
+
+    // A negative `int` index wraps to a huge `u32` above, so this also drops those faces.
+    drop_invalid_triangles(&mut indices, vertices.len());
 
     if indices.is_empty() {
         return Err(LoaderError::Ply("PLY file has no triangle faces".into()));

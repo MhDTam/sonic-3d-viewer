@@ -1,4 +1,6 @@
-use crate::geometry::{compute_aabb, compute_smooth_normals, generate_tangents};
+use crate::geometry::{
+    compute_aabb, compute_smooth_normals, drop_invalid_triangles, generate_tangents,
+};
 use crate::types::{
     AlphaMode, AnimationChannel, AnimationClip, AnimationInterpolation, AnimationOutputs,
     MaterialData, MeshData, NodeTransform, PrimitiveData, SceneData, SceneNode, TextureData,
@@ -6,6 +8,9 @@ use crate::types::{
 };
 use crate::LoaderError;
 use glam::{Mat4, Quat, Vec2, Vec3};
+use gltf::accessor::{DataType, Dimensions};
+use gltf::animation::Property;
+use gltf::mesh::Semantic;
 use rayon::prelude::*;
 use std::collections::HashSet;
 use std::path::Path;
@@ -34,9 +39,11 @@ fn load_gltf_internal(
     bytes: &[u8],
     base_dir: Option<&Path>,
 ) -> Result<SceneData, LoaderError> {
-    let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| LoaderError::Gltf(e.to_string()))?;
-    let document = gltf.document;
-    let blob = gltf.blob;
+    let gltf::Gltf { document, blob } = gltf::Gltf::from_slice_without_validation(bytes)
+        .map_err(|e| LoaderError::Gltf(e.to_string()))?;
+    let root = document.into_json();
+    check_position_accessors_exist(&root)?;
+    let document = gltf::Document::from_json(root).map_err(|e| LoaderError::Gltf(e.to_string()))?;
 
     // Import binary buffers cleanly (fast, zero image decoding here!)
     let buffers = gltf::import_buffers(&document, base_dir, blob)
@@ -183,7 +190,7 @@ fn load_gltf_internal(
     let meshes: Vec<MeshData> = gltf_meshes
         .par_iter()
         .enumerate()
-        .map(|(mesh_idx, mesh)| {
+        .map(|(mesh_idx, mesh)| -> Result<MeshData, LoaderError> {
             let mesh_name = mesh
                 .name()
                 .map(str::to_string)
@@ -194,6 +201,7 @@ fn load_gltf_internal(
                 if primitive.mode() != gltf::mesh::Mode::Triangles {
                     continue;
                 }
+                check_primitive_accessors(&primitive)?;
                 let reader = primitive.reader(|buffer| Some(&buffers[buffer.index()]));
                 let Some(positions_iter) = reader.read_positions() else {
                     continue;
@@ -236,10 +244,11 @@ fn load_gltf_internal(
                     .read_colors(0)
                     .map(|iter| iter.into_rgba_f32().collect());
 
-                let indices: Vec<u32> = reader
+                let mut indices: Vec<u32> = reader
                     .read_indices()
                     .map(|iter| iter.into_u32().collect())
                     .unwrap_or_else(|| (0..vert_count as u32).collect());
+                drop_invalid_triangles(&mut indices, vert_count);
 
                 let has_normals = normals.is_some();
                 let has_tangents = tangents.is_some();
@@ -284,9 +293,9 @@ fn load_gltf_internal(
                 });
             }
 
-            MeshData::from_primitives(mesh_name, primitives)
+            Ok(MeshData::from_primitives(mesh_name, primitives))
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
 
     // Scene Graph Nodes
     let node_count = document.nodes().len();
@@ -354,6 +363,10 @@ fn load_gltf_internal(
         let mut duration = 0.0f32;
 
         for channel in anim.channels() {
+            if channel.target().property() == Property::MorphTargetWeights {
+                continue;
+            }
+            check_channel_accessors(&channel)?;
             let reader = channel.reader(|buffer| Some(&buffers[buffer.index()]));
             let Some(inputs) = reader.read_inputs() else {
                 continue;
@@ -420,6 +433,101 @@ fn load_gltf_internal(
     };
     scene.recompute_bounds_and_stats();
     Ok(scene)
+}
+
+/// `gltf` 1.4 indexes `accessors` with each primitive's POSITION index during validation
+/// before that index has been checked, so a bad index panics instead of returning an error.
+fn check_position_accessors_exist(root: &gltf::json::Root) -> Result<(), LoaderError> {
+    let position = gltf::json::validation::Checked::Valid(gltf::json::mesh::Semantic::Positions);
+    for mesh in &root.meshes {
+        for primitive in &mesh.primitives {
+            if let Some(index) = primitive.attributes.get(&position) {
+                if index.value() >= root.accessors.len() {
+                    return Err(LoaderError::Gltf(format!(
+                        "POSITION refers to accessor {}, which does not exist",
+                        index.value()
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The `gltf` readers assume every accessor has a type the glTF spec allows for its use
+/// and panic otherwise, so reject anything else before reading.
+fn check_accessor(
+    accessor: Option<gltf::Accessor<'_>>,
+    what: &str,
+    data_types: &[DataType],
+    dimensions: &[Dimensions],
+) -> Result<(), LoaderError> {
+    match accessor {
+        Some(acc)
+            if !data_types.contains(&acc.data_type())
+                || !dimensions.contains(&acc.dimensions()) =>
+        {
+            Err(LoaderError::Gltf(format!(
+                "{what} accessor {} has unsupported type {:?} {:?}",
+                acc.index(),
+                acc.data_type(),
+                acc.dimensions()
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn check_primitive_accessors(primitive: &gltf::Primitive<'_>) -> Result<(), LoaderError> {
+    use DataType::{F32, U16, U32, U8};
+    use Dimensions::{Scalar, Vec2, Vec3, Vec4};
+
+    check_accessor(
+        primitive.get(&Semantic::Positions),
+        "POSITION",
+        &[F32],
+        &[Vec3],
+    )?;
+    check_accessor(primitive.get(&Semantic::Normals), "NORMAL", &[F32], &[Vec3])?;
+    check_accessor(
+        primitive.get(&Semantic::Tangents),
+        "TANGENT",
+        &[F32],
+        &[Vec4],
+    )?;
+    check_accessor(
+        primitive.get(&Semantic::TexCoords(0)),
+        "TEXCOORD_0",
+        &[F32, U8, U16],
+        &[Vec2],
+    )?;
+    check_accessor(
+        primitive.get(&Semantic::Colors(0)),
+        "COLOR_0",
+        &[F32, U8, U16],
+        &[Vec3, Vec4],
+    )?;
+    check_accessor(primitive.indices(), "indices", &[U8, U16, U32], &[Scalar])
+}
+
+fn check_channel_accessors(channel: &gltf::animation::Channel<'_>) -> Result<(), LoaderError> {
+    use DataType::{F32, I16, I8, U16, U8};
+    use Dimensions::{Scalar, Vec3, Vec4};
+
+    let sampler = channel.sampler();
+    check_accessor(Some(sampler.input()), "animation input", &[F32], &[Scalar])?;
+    match channel.target().property() {
+        Property::Translation | Property::Scale => {
+            check_accessor(Some(sampler.output()), "animation output", &[F32], &[Vec3])
+        }
+        Property::Rotation => check_accessor(
+            Some(sampler.output()),
+            "animation output",
+            &[F32, I8, U8, I16, U16],
+            &[Vec4],
+        ),
+        Property::MorphTargetWeights => Ok(()),
+    }
 }
 
 /// Ultra-fast 2x box downscaler (orders of magnitude faster than general Lanczos/Triangle resize!)

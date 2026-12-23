@@ -209,6 +209,10 @@ fn build_obj_scene(
 
     nodes[0].children = root_children;
 
+    if meshes.iter().all(|mesh| mesh.triangle_count == 0) {
+        return Err(LoaderError::Obj("OBJ file contains no faces".into()));
+    }
+
     let mut scene = SceneData {
         name,
         source_path: None,
