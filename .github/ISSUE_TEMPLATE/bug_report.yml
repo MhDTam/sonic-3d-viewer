@@ -9,12 +9,12 @@ body:
         Thanks for helping improve Sonic 3D Viewer. Please search the existing issues before filing a new one.
 
         Attach or link only models that you are allowed to share.
-  - type: input
+  - type: textarea
     id: model
     attributes:
       label: Model file or link
-      description: Attach the model to this issue, or paste a public link. Tell us the format if the extension is unclear.
-      placeholder: model.glb, or https://example.com/model.zip
+      description: Zip the model first, then attach the zip here or paste a public link. GitHub only accepts file attachments in text areas, so zipping also keeps large models within the 25 MB limit.
+      placeholder: model.zip, or https://example.com/model.zip
     validations:
       required: true
   - type: dropdown
