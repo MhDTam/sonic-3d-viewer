@@ -1,0 +1,49 @@
+name: Feature request
+description: Suggest a new feature or an improvement to Sonic 3D Viewer
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion. Describe the problem first so the maintainers can judge the idea independently of any particular implementation.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what gets in the way today?
+      placeholder: I want to compare two models side by side, but opening a second window closes the first one.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should the viewer do? Sketches and mockups are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other tools or workarounds you tried.
+    validations:
+      required: false
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Relevant platforms
+      multiple: true
+      options:
+        - Windows desktop
+        - Linux desktop
+        - macOS desktop
+        - Android
+        - MCP / AI agents
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Anything else that would help, such as model formats or performance targets.
+    validations:
+      required: false
