@@ -1934,19 +1934,35 @@ Options:
       --smoke-render <DIR>   Render a smoke-test image into DIR
       --bench-frames <N>     Render N frames and report timings
       --bench-fps <RATE>     Frame cap for benchmarks: 30, 60, 120, vsync
-      --bench-load <FILE>    Load FILE, report timing and exit
+      --bench-load <FILE>    Load FILE, write timing to bench_load_out.txt, and exit
 
 FILE is a .glb, .gltf, .obj, .stl or .ply model.
 "
 }
 
+#[cfg(windows)]
+fn attach_parent_console() {
+    use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+
+    // Release builds use the `windows` subsystem, so stdout is not connected to the
+    // terminal that launched the process. Attach to that console before printing.
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+#[cfg(not(windows))]
+fn attach_parent_console() {}
+
 fn main() {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     if raw_args.iter().any(|a| a == "--help" || a == "-h") {
+        attach_parent_console();
         print!("{}", help_text());
         return;
     }
     if raw_args.iter().any(|a| a == "--version" || a == "-V") {
+        attach_parent_console();
         println!("{}", env!("CARGO_PKG_VERSION"));
         return;
     }
@@ -2085,5 +2101,6 @@ mod tests {
             assert!(help.contains(flag), "help is missing {flag}");
         }
         assert!(help.contains("3d-sonic-viewer [FILE] [OPTIONS]"));
+        assert!(help.contains("bench_load_out.txt"));
     }
 }
