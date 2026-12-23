@@ -643,3 +643,120 @@ pub fn encode_base64(input: &[u8]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_mode_names_parse_and_unknown_names_do_not() {
+        for (name, mode) in [
+            ("lit", RenderMode::LitPbr),
+            ("PBR", RenderMode::LitPbr),
+            ("lit_pbr", RenderMode::LitPbr),
+            (" Lit PBR ", RenderMode::LitPbr),
+            ("clay", RenderMode::ClayMatcap),
+            ("MATCAP", RenderMode::ClayMatcap),
+            ("clay_matcap", RenderMode::ClayMatcap),
+            ("clay matcap", RenderMode::ClayMatcap),
+            ("wireframe", RenderMode::Wireframe),
+            ("WIRE", RenderMode::Wireframe),
+            ("unlit", RenderMode::Unlit),
+            ("Albedo", RenderMode::Unlit),
+            ("normals", RenderMode::WorldNormals),
+            ("Normal", RenderMode::WorldNormals),
+            ("world_normals", RenderMode::WorldNormals),
+            ("metallic", RenderMode::Metallic),
+            ("Metal", RenderMode::Metallic),
+            ("roughness", RenderMode::Roughness),
+            ("ROUGH", RenderMode::Roughness),
+            ("ao", RenderMode::AmbientOcclusion),
+            ("Ambient_Occlusion", RenderMode::AmbientOcclusion),
+        ] {
+            assert_eq!(parse_render_mode(name), Some(mode), "{name:?}");
+        }
+        for name in ["", "   ", "shaded", "wireframes", "lit-pbr"] {
+            assert_eq!(parse_render_mode(name), None, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn theme_names_parse_and_unknown_names_do_not() {
+        for (name, mode) in [
+            ("dark", ThemeMode::Dark),
+            ("NIGHT", ThemeMode::Dark),
+            ("light", ThemeMode::Light),
+            ("Semi-Light", ThemeMode::Light),
+            ("semi_light", ThemeMode::Light),
+            ("SEMILIGHT", ThemeMode::Light),
+        ] {
+            assert_eq!(parse_theme(name), Some(mode), "{name:?}");
+        }
+        for name in ["", "dim", "auto", "system"] {
+            assert_eq!(parse_theme(name), None, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn camera_preset_names_parse_and_unknown_names_do_not() {
+        for (name, preset) in [
+            ("front", CameraPreset::Front),
+            ("Back", CameraPreset::Back),
+            ("REAR", CameraPreset::Back),
+            ("left", CameraPreset::Left),
+            ("Right", CameraPreset::Right),
+            ("top", CameraPreset::Top),
+            ("PLAN", CameraPreset::Top),
+            ("bottom", CameraPreset::Bottom),
+            ("BOT", CameraPreset::Bottom),
+            ("iso", CameraPreset::Iso),
+            ("Isometric", CameraPreset::Iso),
+            ("perspective", CameraPreset::Iso),
+            (" 3/4 ", CameraPreset::Iso),
+        ] {
+            assert_eq!(parse_camera_preset(name), Some(preset), "{name:?}");
+        }
+        for name in ["", "above", "orbit", "front2"] {
+            assert_eq!(parse_camera_preset(name), None, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn projection_names_parse_and_unknown_names_do_not() {
+        for (name, mode) in [
+            ("persp", ProjectionMode::Perspective),
+            ("PERSPECTIVE", ProjectionMode::Perspective),
+            ("ortho", ProjectionMode::Orthographic),
+            (" Orthographic ", ProjectionMode::Orthographic),
+        ] {
+            assert_eq!(parse_projection(name), Some(mode), "{name:?}");
+        }
+        for name in ["", "wide", "fisheye", "persp2"] {
+            assert_eq!(parse_projection(name), None, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn studio_preset_names_parse_and_unknown_names_do_not() {
+        for (name, preset) in [
+            ("softbox", StudioPreset::StudioLight),
+            ("Studio", StudioPreset::StudioLight),
+            ("STUDIO_LIGHT", StudioPreset::StudioLight),
+            ("default", StudioPreset::StudioLight),
+            ("cad", StudioPreset::NeutralCad),
+            ("Neutral", StudioPreset::NeutralCad),
+            ("neutral_cad", StudioPreset::NeutralCad),
+            ("warm", StudioPreset::WarmDaylight),
+            ("DAYLIGHT", StudioPreset::WarmDaylight),
+            ("warm_daylight", StudioPreset::WarmDaylight),
+            ("dramatic", StudioPreset::DarkDramatic),
+            ("DARK", StudioPreset::DarkDramatic),
+            ("dark_dramatic", StudioPreset::DarkDramatic),
+        ] {
+            assert_eq!(parse_studio_preset(name), Some(preset), "{name:?}");
+        }
+        for name in ["", "outdoor", "soft", "studio2"] {
+            assert_eq!(parse_studio_preset(name), None, "{name:?}");
+        }
+    }
+}
