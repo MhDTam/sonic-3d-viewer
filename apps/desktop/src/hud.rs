@@ -1272,6 +1272,24 @@ fn draw_top_pills(
                                 }
                                 if ui
                                     .button(
+                                        RichText::new(
+                                            lang.txt(
+                                                "Save Print PNG (4x)",
+                                                "حفظ صورة للطباعة (4x)",
+                                            ),
+                                        )
+                                        .size(13.0),
+                                    )
+                                    .clicked()
+                                {
+                                    actions.push(UiAction::CaptureScreenshot {
+                                        scale: 4,
+                                        transparent: false,
+                                    });
+                                    ui.close_menu();
+                                }
+                                if ui
+                                    .button(
                                         RichText::new(lang.txt(
                                             "Save Transparent PNG (2x)",
                                             "حفظ بخلفية شفافة (2x)",

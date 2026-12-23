@@ -10,6 +10,7 @@ use wgpu::util::DeviceExt;
 
 const SHADOW_MAP_SIZE: u32 = 1024;
 const INITIAL_SCENE_DRAWS: usize = 128;
+const MAX_SCREENSHOT_DIMENSION: u32 = 8192;
 
 #[derive(Debug, Error)]
 pub enum EngineError {
@@ -23,6 +24,14 @@ pub enum EngineError {
     Surface(String),
     #[error("Screenshot error: {0}")]
     Screenshot(String),
+}
+
+#[derive(Debug)]
+pub struct ScreenshotCapture {
+    pub png: Vec<u8>,
+    /// The scale actually rendered. Lower than the requested scale when the
+    /// requested dimensions exceed the GPU or the 8K safety limit.
+    pub scale: u32,
 }
 
 #[repr(C)]
@@ -1472,16 +1481,24 @@ impl SonicEngine {
         Ok(())
     }
 
-    /// Renders a crisp high-resolution PNG screenshot (1x or 2x supersampled, optional transparent bg).
+    /// Renders a crisp high-resolution PNG screenshot (1x, 2x or 4x supersampled,
+    /// optional transparent bg). The returned scale is lower when the request
+    /// would exceed the GPU or the 8K safety limit.
     pub fn capture_screenshot_png(
         &mut self,
         scale: u32,
         transparent_bg: bool,
-    ) -> Result<Vec<u8>, EngineError> {
-        let scale = scale.clamp(1, 2);
-        let width = (self.config.width * scale).clamp(64, 4096);
-        let height = (self.config.height * scale).clamp(64, 4096);
-        self.capture_offscreen_png(width, height, transparent_bg)
+    ) -> Result<ScreenshotCapture, EngineError> {
+        let limit = self
+            .device
+            .limits()
+            .max_texture_dimension_2d
+            .min(MAX_SCREENSHOT_DIMENSION);
+        let scale = fit_screenshot_scale(self.config.width, self.config.height, scale, limit);
+        let width = (self.config.width * scale).max(64);
+        let height = (self.config.height * scale).max(64);
+        let png = self.capture_offscreen_png(width, height, transparent_bg)?;
+        Ok(ScreenshotCapture { png, scale })
     }
 
     /// Renders the current camera and settings at exact requested dimensions to PNG bytes.
@@ -2615,6 +2632,19 @@ fn build_dashed_aabb_buffer(device: &wgpu::Device, aabb: Aabb) -> (wgpu::Buffer,
     (buf, count)
 }
 
+fn fit_screenshot_scale(width: u32, height: u32, requested: u32, limit: u32) -> u32 {
+    let requested = requested.clamp(1, 4);
+    let fits =
+        |scale: u32| width.saturating_mul(scale) <= limit && height.saturating_mul(scale) <= limit;
+    if requested >= 4 && fits(4) {
+        4
+    } else if requested >= 2 && fits(2) {
+        2
+    } else {
+        1
+    }
+}
+
 fn clamp_hdr_dimensions(hdr: &HdrImage, max_dim: u32) -> (u32, u32, Vec<[f32; 4]>) {
     if hdr.width <= max_dim && hdr.height <= max_dim {
         return (hdr.width.max(1), hdr.height.max(1), hdr.pixels.clone());
@@ -2645,5 +2675,27 @@ fn f32_to_f16(val: f32) -> u16 {
         sign | 0x7C00
     } else {
         sign | ((exp as u16) << 10) | ((mant >> 13) as u16)
+    }
+}
+
+#[cfg(test)]
+mod screenshot_tests {
+    use super::fit_screenshot_scale;
+
+    #[test]
+    fn keeps_4x_when_it_fits() {
+        assert_eq!(fit_screenshot_scale(1920, 1080, 4, 8192), 4);
+    }
+
+    #[test]
+    fn falls_back_to_2x_or_1x_at_the_texture_limit() {
+        assert_eq!(fit_screenshot_scale(1920, 1080, 4, 4096), 2);
+        assert_eq!(fit_screenshot_scale(3000, 2000, 4, 4096), 1);
+    }
+
+    #[test]
+    fn never_upscales_a_smaller_request() {
+        assert_eq!(fit_screenshot_scale(1920, 1080, 1, 8192), 1);
+        assert_eq!(fit_screenshot_scale(1920, 1080, 0, 8192), 1);
     }
 }
